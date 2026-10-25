@@ -39,6 +39,14 @@ test('prebuilt deployment serves content-addressed game files statically with on
   const index = await readFile(join(OUTPUT, 'static/index.html'), 'utf8');
   assert.ok(index.includes(assets['game/red.png']));
   assert.ok(index.includes('analytics.js'));
+  const css = await readFile(join(OUTPUT, 'static/style.css'), 'utf8');
+  for (const font of ['fonts/silkscreen-400.woff2', 'fonts/silkscreen-700.woff2']) {
+    assert.ok(css.includes(assets[font]), `${font} is loaded from the immutable asset`);
+  }
+  for (const sprite of ['pikachu', 'espeon', 'snorlax', 'venusaur', 'charizard', 'blastoise']) {
+    assert.ok(index.includes(assets[`sprites/red-team/${sprite}.png`]), `${sprite} sprite is hashed`);
+  }
+  await readFile(join(OUTPUT, 'static/fonts/silkscreen-OFL.txt'));
   const app = await readFile(join(OUTPUT, 'static/app.js'), 'utf8');
   assert.ok(app.includes(`from '${assets['vendor/nostalgist.js']}'`));
   assert.ok(config.routes.some((route) => route.src && new RegExp(`^${route.src}$`).test('/index.html')

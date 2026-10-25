@@ -20,3 +20,8 @@ mGBA libretro core (vendor/mgba_libretro.js, vendor/mgba_libretro.wasm)
 Nostalgist.js (vendor/nostalgist.js)
   MIT License, see vendor/nostalgist.LICENSE.txt
   https://github.com/arianrhodsandlot/nostalgist
+
+Silkscreen (fonts/silkscreen-400.woff2, fonts/silkscreen-700.woff2)
+  Copyright 2001 The Silkscreen Project Authors.
+  SIL Open Font License 1.1, see fonts/silkscreen-OFL.txt
+  https://github.com/googlefonts/silkscreen

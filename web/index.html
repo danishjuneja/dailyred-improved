@@ -7,6 +7,8 @@
   <meta name="description" content="One Pokémon battle a day: build a team from today's Wordle answer and face RED at the top of the mountain.">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/silkscreen-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/silkscreen-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
   <script type="module" src="analytics.js"></script>
@@ -97,6 +99,85 @@
         <div><dt><kbd>Right Shift</kbd></dt><dd>Select</dd></div>
       </dl>
       <p class="guide-note">On a phone or tablet, use the buttons under the screen.</p>
+    </section>
+
+    <section class="red-team" id="red-team" aria-labelledby="red-team-heading">
+      <div class="team-window">
+        <header class="team-window-bar">
+          <span class="team-window-dot" aria-hidden="true"></span>
+          <h2 class="team-window-title" id="red-team-heading">RED's team</h2>
+          <span class="team-window-meta">MT. SILVER · LV 100</span>
+        </header>
+        <ol class="team-list">
+          <li class="team-row team-row-lead" data-species="pikachu">
+            <span class="team-sprite"><img src="sprites/red-team/pikachu.png" width="64" height="64" alt=""></span>
+            <div class="team-body">
+              <span class="team-heading"><span class="team-name">PIKACHU</span><span class="team-level">Lv100</span></span>
+              <span class="team-details"><span class="type type-electric">Electric</span><span class="team-item">Light Ball</span></span>
+              <span class="team-ability"><span class="team-label">Ability</span> Static</span>
+              <ul class="team-moves" aria-label="Moves">
+                <li>Volt Tackle</li><li>Thunderbolt</li><li>Iron Tail</li><li>Quick Attack</li>
+              </ul>
+            </div>
+          </li>
+          <li class="team-row" data-species="espeon">
+            <span class="team-sprite"><img src="sprites/red-team/espeon.png" width="64" height="64" alt=""></span>
+            <div class="team-body">
+              <span class="team-heading"><span class="team-name">ESPEON</span><span class="team-level">Lv100</span></span>
+              <span class="team-details"><span class="type type-psychic">Psychic</span><span class="team-item">Twisted Spoon</span></span>
+              <span class="team-ability"><span class="team-label">Ability</span> Synchronize</span>
+              <ul class="team-moves" aria-label="Moves">
+                <li>Psychic</li><li>Shadow Ball</li><li>Calm Mind</li><li>Morning Sun</li>
+              </ul>
+            </div>
+          </li>
+          <li class="team-row" data-species="snorlax">
+            <span class="team-sprite"><img src="sprites/red-team/snorlax.png" width="64" height="64" alt=""></span>
+            <div class="team-body">
+              <span class="team-heading"><span class="team-name">SNORLAX</span><span class="team-level">Lv100</span></span>
+              <span class="team-details"><span class="type type-normal">Normal</span><span class="team-item">Leftovers</span></span>
+              <span class="team-ability"><span class="team-label">Ability</span> Thick Fat</span>
+              <ul class="team-moves" aria-label="Moves">
+                <li>Body Slam</li><li>Earthquake</li><li>Shadow Ball</li><li>Rest</li>
+              </ul>
+            </div>
+          </li>
+          <li class="team-row" data-species="venusaur">
+            <span class="team-sprite"><img src="sprites/red-team/venusaur.png" width="64" height="64" alt=""></span>
+            <div class="team-body">
+              <span class="team-heading"><span class="team-name">VENUSAUR</span><span class="team-level">Lv100</span></span>
+              <span class="team-details"><span class="type type-grass">Grass</span><span class="type type-poison">Poison</span><span class="team-item">Miracle Seed</span></span>
+              <span class="team-ability"><span class="team-label">Ability</span> Overgrow</span>
+              <ul class="team-moves" aria-label="Moves">
+                <li>Giga Drain</li><li>Sludge Bomb</li><li>Sleep Powder</li><li>Leech Seed</li>
+              </ul>
+            </div>
+          </li>
+          <li class="team-row" data-species="charizard">
+            <span class="team-sprite"><img src="sprites/red-team/charizard.png" width="64" height="64" alt=""></span>
+            <div class="team-body">
+              <span class="team-heading"><span class="team-name">CHARIZARD</span><span class="team-level">Lv100</span></span>
+              <span class="team-details"><span class="type type-fire">Fire</span><span class="type type-flying">Flying</span><span class="team-item">Charcoal</span></span>
+              <span class="team-ability"><span class="team-label">Ability</span> Blaze</span>
+              <ul class="team-moves" aria-label="Moves">
+                <li>Flamethrower</li><li>Dragon Claw</li><li>Earthquake</li><li>Aerial Ace</li>
+              </ul>
+            </div>
+          </li>
+          <li class="team-row" data-species="blastoise">
+            <span class="team-sprite"><img src="sprites/red-team/blastoise.png" width="64" height="64" alt=""></span>
+            <div class="team-body">
+              <span class="team-heading"><span class="team-name">BLASTOISE</span><span class="team-level">Lv100</span></span>
+              <span class="team-details"><span class="type type-water">Water</span><span class="team-item">Mystic Water</span></span>
+              <span class="team-ability"><span class="team-label">Ability</span> Torrent</span>
+              <ul class="team-moves" aria-label="Moves">
+                <li>Surf</li><li>Ice Beam</li><li>Earthquake</li><li>Hydro Cannon</li>
+              </ul>
+            </div>
+          </li>
+        </ol>
+        <p class="team-note">The champion of Mt. Silver. Six Pokémon, all level 100.</p>
+      </div>
     </section>
 
     <footer class="footer">

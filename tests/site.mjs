@@ -85,6 +85,14 @@ try {
   let s = await shown(page);
   check(s.canPlay && s.wins === '0' && s.losses === '0' && s.winStreak === '0' && s.dayStreak === '0', `new visitor sees the Wordle question and zeroed stats (${statLine(s)})`);
   check(await page.evaluate(() => document.querySelector('.red-sprite').naturalWidth === 64), "RED's sprite is shown on the title card");
+  const redTeam = await page.locator('#red-team .team-row').evaluateAll((rows) => ({
+    count: rows.length,
+    names: rows.map((row) => row.querySelector('.team-name')?.textContent),
+    sprites: rows.map((row) => row.querySelector('.team-sprite img')).map((img) => img ? [img.naturalWidth, img.naturalHeight] : [0, 0]),
+  }));
+  check(redTeam.count === 6 && redTeam.names.join(',') === 'PIKACHU,ESPEON,SNORLAX,VENUSAUR,CHARIZARD,BLASTOISE'
+    && redTeam.sprites.every(([width, height]) => width === 64 && height === 64),
+  "RED's team shows six level 100 FireRed sprites");
   const leftovers = await page.evaluate(() => ['.tagline', '.steps', '#seed', '#new-run'].filter((sel) => document.querySelector(sel)));
   check(leftovers.length === 0, `removed: tagline, how-it-works, seed, New run (${leftovers.join(', ') || 'none left'})`);
   const footer = await page.evaluate(() => document.querySelector('.footer')?.textContent || '');
@@ -218,6 +226,14 @@ try {
   // makes Chromium drop the emulated touch pointer for the rest of the page.
   await phone.screenshot({ path: `${OUT}/site-phone-title.png` });
   check(await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0, 'no horizontal scrolling on a phone');
+  check(await phone.evaluate(() => {
+    const panel = document.querySelector('#red-team').getBoundingClientRect();
+    return panel.left >= 0 && panel.right <= window.innerWidth
+      && [...document.querySelectorAll('#red-team .team-row')].every((row) => {
+        const box = row.getBoundingClientRect();
+        return box.left >= 0 && box.right <= window.innerWidth;
+      });
+  }), "RED's team panel fits the phone width");
   const fits = await phone.evaluate(() => {
     const card = document.querySelector('.card-title').getBoundingClientRect();
     return [...document.querySelectorAll('.card-title > :not(.snow):not([hidden])')].every((el) => {

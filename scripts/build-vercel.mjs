@@ -13,8 +13,12 @@ export const ASSETS = [
   'game/dailyred.gba.gz', 'game/red.png',
   'vendor/mgba_libretro.js', 'vendor/mgba_libretro.wasm',
   'vendor/nostalgist.js',
+  'sprites/red-team/pikachu.png', 'sprites/red-team/espeon.png',
+  'sprites/red-team/snorlax.png', 'sprites/red-team/venusaur.png',
+  'sprites/red-team/charizard.png', 'sprites/red-team/blastoise.png',
+  'fonts/silkscreen-400.woff2', 'fonts/silkscreen-700.woff2',
 ];
-const LICENSES = ['vendor/nostalgist.LICENSE.txt'];
+const LICENSES = ['vendor/nostalgist.LICENSE.txt', 'fonts/silkscreen-OFL.txt'];
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -63,8 +67,9 @@ export async function buildVercel() {
     await writeFile(dest, bytes);
   }
   for (const path of LICENSES) {
-    await mkdir(join(staticDir, 'vendor'), { recursive: true });
-    await writeFile(join(staticDir, path), inputs.get(path));
+    const dest = join(staticDir, path);
+    await mkdir(resolve(dest, '..'), { recursive: true });
+    await writeFile(dest, inputs.get(path));
   }
   for (const entry of await readdir(source, { withFileTypes: true })) {
     if (!entry.isFile() || !/\.(html|js|css|svg|txt)$/.test(entry.name)) continue;
