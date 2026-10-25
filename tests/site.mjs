@@ -211,6 +211,7 @@ try {
   const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await mockWordle(phoneContext);
   const phone = await phoneContext.newPage();
+  await phone.clock.setFixedTime(at(DAY1));
   await phone.goto(server.url);
   await sleep(1000);
   // Viewport-only screenshots: a fullPage capture resizes the viewport, which
@@ -255,6 +256,7 @@ try {
   const brokenContext = await browser.newContext();
   await mockWordle(brokenContext);
   const broken = await brokenContext.newPage();
+  await broken.clock.setFixedTime(at(DAY1));
   await broken.route('**/game/dailyred.gba.gz', (route) => route.fulfill({ status: 404, body: 'missing' }));
   await broken.goto(server.url);
   await broken.click('#wordle-yes');

@@ -140,7 +140,12 @@ export function symbols() {
   symbolCache = new Map();
   for (const line of out.split('\n')) {
     const [addr, , name] = line.trim().split(/\s+/);
-    if (name) symbolCache.set(name, parseInt(addr, 16));
+    if (!name) continue;
+    const value = parseInt(addr, 16);
+    // Thumb function symbols carry bit 0; getStatus compares callback2 with
+    // that bit stripped, so normalize code addresses. Data (EWRAM/IWRAM) can
+    // legitimately sit at odd addresses, so leave those alone.
+    symbolCache.set(name, value >= 0x08000000 ? value & ~1 : value);
   }
   return symbolCache;
 }

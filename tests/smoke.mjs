@@ -12,7 +12,7 @@ import {
   getStatus, waitFor, walkTo, face, patchMemory, readVar, symbol, u16,
   startRedBattle, forceWin, readGameStatus,
 } from './lib.mjs';
-import { readParty, formatMon, validateTeam } from './party.mjs';
+import { readParty, formatMon, validateTeam, teamBaseStatTotal, MIN_TEAM_BST } from './party.mjs';
 
 const OUT = fileURLToPath(new URL('./output/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -171,6 +171,7 @@ try {
   check(red.party.map((m) => m?.speciesName).join(',') === 'PIKACHU,ESPEON,SNORLAX,VENUSAUR,CHARIZARD,BLASTOISE', "RED's team is Pikachu, Espeon, Snorlax, Venusaur, Charizard, Blastoise");
   check(red.party.every((m) => m.level === 100 && m.ivs.every((iv) => iv === 31) && m.heldItem !== 0), "RED's Pokemon are level 100 with perfect IVs and held items");
   check(red.party.every((m) => m.evs.reduce((a, b) => a + b, 0) >= 508), "RED's Pokemon have their EV spreads");
+  check(red.party.map((m) => m.abilityNum).join(',') === '0,0,1,0,0,0', "RED's ability slots match the team (Snorlax has Thick Fat)");
   await waitForActionMenu(page);
   await screenshot(page, `${OUT}/09-battle.png`);
   const enemyParty = symbol('gEnemyParty'), battleMons = symbol('gBattleMons');
@@ -233,6 +234,12 @@ try {
   await bootGame(page, server.url, { seed: 31337, daily: true, wins: 4, battles: 9 });
   s = await waitFor(page, (st) => st.inOverworld, { what: 'overworld (daily game)' });
   check(readVar(s.mem, VAR_WINS) === 4 && readVar(s.mem, VAR_BATTLES) === 9, "the daily game starts from the website's record (4 wins / 9 battles)");
+  const dailyTeam = readParty(s.mem);
+  checkTeam('daily team', dailyTeam);
+  check(dailyTeam.party.slice(0, 5).every((mon, i) => mon.speciesName[0].toLowerCase() === 'yodel'[i]),
+    'the daily team spells the word');
+  check(teamBaseStatTotal(dailyTeam.party) >= MIN_TEAM_BST,
+    `the daily team reaches ${MIN_TEAM_BST} base stats`);
   await sleep(1000);
   await startRedBattle(page);
   check(readGameStatus((await getStatus(page)).mem)?.phase === 1, 'the game reports that the battle has started');

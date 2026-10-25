@@ -68,7 +68,7 @@ async function generate(species, seed, record = false) {
     const page = await context.newPage();
     const word = species.slice(0, 5).map(id => SPECIES.get(id)[0].toLowerCase()).join('');
     await bootGame(page, server.url, { seed, daily: true, species, word, wins: record ? 8 : 0, battles: record ? 13 : 0 });
-    const { mem } = await waitFor(page, s => s.inOverworld, { timeoutMs: 30000 });
+    const { mem } = await waitFor(page, s => s.inOverworld, { timeoutMs: 90000 });
     const { party } = readParty(mem);
     assert.deepEqual(party.map(mon => mon.species), species);
     return party;
@@ -92,6 +92,7 @@ try {
     ['HERACROSS', 'PINSIR', 'MACHAMP', 'PRIMEAPE', 'SCYTHER', 'REGIROCK'],
     ['HERACROSS', 'PINSIR', 'MACHAMP', 'PRIMEAPE', 'SCYTHER', 'REGIROCK'],
     ['HERACROSS', 'PINSIR', 'MACHAMP', 'PRIMEAPE', 'SCYTHER', 'REGIROCK'],
+    ['SLAKING', 'HERACROSS', 'PINSIR', 'MACHAMP', 'PRIMEAPE', 'REGIROCK'],
   ];
   let bandWithUtility = 0;
   for (const [index, names] of squads.entries()) {

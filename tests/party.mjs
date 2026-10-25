@@ -148,7 +148,11 @@ function loadItemRules() {
   const moveId = new Map([...read('include/constants/moves.h').matchAll(/^#define MOVE_(\w+)\s+(\d+)\b/gm)].map((m) => [m[1], Number(m[2])]));
   const moveInfo = new Map();
   for (const m of read('src/data/battle_moves.h').matchAll(/\[MOVE_(\w+)\]\s*=\s*\{([^}]*)\}/g)) {
-    moveInfo.set(moveId.get(m[1]), { power: Number(m[2].match(/\.power = (\d+)/)?.[1] ?? 0), type: m[2].match(/\.type = TYPE_(\w+)/)?.[1] });
+    moveInfo.set(moveId.get(m[1]), {
+      power: Number(m[2].match(/\.power = (\d+)/)?.[1] ?? 0),
+      type: m[2].match(/\.type = TYPE_(\w+)/)?.[1],
+      effect: m[2].match(/\.effect = EFFECT_(\w+)/)?.[1],
+    });
   }
   return {
     general: new Set([...general.matchAll(/ITEM_(\w+)/g)].map((m) => itemId.get(m[1]))),
@@ -188,26 +192,87 @@ const teamSource = readFileSync(join(GAME_DIR, 'src/dailyred_team.c'), 'utf8');
 export const MIN_TEAM_BST = Number(teamSource.match(/#define MIN_TEAM_BASE_STAT_TOTAL (\d+)/)[1]);
 export const MIN_TEAM_IV = Number(teamSource.match(/#define MIN_TEAM_IV\s+(\d+)/)[1]);
 
-// The EV rule, written independently of the C code: 252 into each of the two
-// highest base stats (Attack / Sp. Atk only if an attack with power > 1 uses
-// them; ties go Atk, SpA, Speed, HP, Def, SpD) and 6 into HP, or into the
-// third-best stat if HP is one of the two.
+// The build rules, written independently of the C code. A Pokemon's role comes
+// from its damaging moves (power-weighted, Gen 3 physical/special split), and
+// the nature, EVs train that role:
+//   physical/special: 252 offence + 252 Speed if base Speed >= 80, else HP
+//   mixed: 129/129 offences + 252 into Speed or HP
+//   defensive: 252 HP + 252 in the stronger defence + 6 in the other
+// Attack and Sp. Atk count only if an attack uses them.
 const PHYSICAL_TYPES = new Set(['NORMAL', 'FIGHTING', 'FLYING', 'POISON', 'GROUND', 'ROCK', 'BUG', 'GHOST', 'STEEL']);
-export function expectedEVs(mon) {
+
+function buildProfile(mon) {
   itemRules ??= loadItemRules();
   const base = baseStatsOf(mon.species);
-  const usable = [true, false, true, true, false, true];
+  let physicalAttacks = 0, specialAttacks = 0, physicalPower = 0, specialPower = 0;
   for (const id of mon.moves.filter(Boolean)) {
     const info = itemRules.moveInfo.get(id);
-    if (info.power > 1) usable[PHYSICAL_TYPES.has(info.type) ? 1 : 4] = true;
+    if (!info) continue;
+    let power = info.power;
+    if (power <= 1 && (info.effect === 'LEVEL_DAMAGE' || info.effect === 'HIDDEN_POWER')) power = 60; // Seismic Toss, Night Shade, Hidden Power
+    if (power <= 1) continue;
+    if (info.effect !== 'HIDDEN_POWER' && PHYSICAL_TYPES.has(info.type)) {
+      physicalAttacks++;
+      physicalPower += power;
+    } else {
+      specialAttacks++;
+      specialPower += power;
+    }
   }
-  const order = [1, 4, 3, 0, 2, 5].filter((stat) => usable[stat]).sort((a, b) => base[b] - base[a]); // sort is stable
+  let role = 'defensive';
+  if (physicalPower + specialPower >= 80) {
+    if (physicalAttacks && specialAttacks
+      && Math.min(physicalPower, specialPower) * 2 >= Math.max(physicalPower, specialPower)) role = 'mixed';
+    else role = physicalPower >= specialPower ? 'physical' : 'special';
+  }
+  return { role, fast: base[3] >= 80, base, physicalAttacks, specialAttacks, physicalPower, specialPower };
+}
+
+export function expectedNature(mon) {
+  const p = buildProfile(mon);
+  let nature;
+  if (p.role === 'physical') nature = p.fast ? 13 : 3; // Jolly / Adamant
+  else if (p.role === 'special') nature = p.fast ? 10 : 15; // Timid / Modest
+  else if (p.role === 'mixed') nature = p.fast ? (p.base[2] >= p.base[5] ? 14 : 11) // Naive / Hasty
+    : (p.physicalPower >= p.specialPower ? 4 : 19); // Naughty / Rash
+  else if (p.base[2] >= p.base[5]) { // stronger physical defence
+    if (p.physicalAttacks && !p.specialAttacks) nature = 8; // Impish
+    else if (p.specialAttacks && !p.physicalAttacks) nature = 5; // Bold
+    else nature = p.base[1] < p.base[4] ? 5 : 8;
+  } else {
+    if (p.physicalAttacks && !p.specialAttacks) nature = 23; // Careful
+    else if (p.specialAttacks && !p.physicalAttacks) nature = 20; // Calm
+    else nature = p.base[1] < p.base[4] ? 20 : 23;
+  }
+  return NATURES[nature];
+}
+
+export function expectedEVs(mon) {
+  const p = buildProfile(mon);
   const evs = [0, 0, 0, 0, 0, 0];
-  evs[order[0]] = 252;
-  evs[order[1]] = 252;
-  evs[order[0] !== 0 && order[1] !== 0 ? 0 : order[2]] = 6;
+  const strongerDefense = p.base[2] >= p.base[5] ? 2 : 5;
+  const weakerDefense = strongerDefense === 2 ? 5 : 2;
+  if (p.role === 'mixed') {
+    evs[1] = 129;
+    evs[4] = 129;
+    evs[p.fast ? 3 : 0] = 252;
+  } else if (p.role === 'physical' || p.role === 'special') {
+    evs[p.role === 'physical' ? 1 : 4] = 252;
+    if (p.fast) {
+      evs[3] = 252;
+      evs[0] = 6;
+    } else {
+      evs[0] = 252;
+      evs[strongerDefense] = 6;
+    }
+  } else {
+    evs[0] = 252;
+    evs[strongerDefense] = 252;
+    evs[weakerDefense] = 6;
+  }
   return evs;
 }
+
 const LEGENDARY_NAMES = new Set([...teamSource.match(/sLegendaries\[\] =\s*\{([^}]*)\}/)[1].matchAll(/SPECIES_(\w+)/g)].map((m) => m[1]));
 export const isLegendary = (mon) => LEGENDARY_NAMES.has(mon.speciesName);
 export function hasDamagingMove(mon) {
@@ -243,6 +308,8 @@ export function validateTeam({ count, party }) {
     if (m.ivs.some((iv) => iv < MIN_TEAM_IV || iv > 31)) problems.push(`${tag}: IVs ${m.ivs.join('/')} not all ${MIN_TEAM_IV}-31`);
     const wantEVs = expectedEVs(m);
     if (wantEVs.join('/') !== m.evs.join('/')) problems.push(`${tag}: EVs ${m.evs.join('/')}, expected ${wantEVs.join('/')}`);
+    const wantNature = expectedNature(m);
+    if (m.nature !== wantNature) problems.push(`${tag}: nature ${m.nature}, expected ${wantNature}`);
     if (m.pp.some((pp, i) => m.moves[i] && pp === 0)) problems.push(`${tag}: a move has 0 PP`);
     itemRules ??= loadItemRules();
     const boostType = itemRules.boosterType.get(m.heldItem);

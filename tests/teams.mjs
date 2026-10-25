@@ -28,7 +28,7 @@ async function generate(seed) {
   const page = await browser.newPage();
   try {
     await bootGame(page, server.url, { seed });
-    const { mem } = await waitFor(page, (s) => s.inOverworld, { what: `overworld for seed ${seed}`, timeoutMs: 30000 });
+    const { mem } = await waitFor(page, (s) => s.inOverworld, { what: `overworld for seed ${seed}`, timeoutMs: 90000 });
     results.set(seed, readParty(mem));
   } finally {
     await page.close();
@@ -36,8 +36,10 @@ async function generate(seed) {
 }
 
 // A few emulators at a time keeps this quick without overloading the machine.
+// DAILYRED_TEAMS_PARALLEL overrides it for slower machines.
+const lanes = Math.min(Number(process.env.DAILYRED_TEAMS_PARALLEL || 4), seeds.length);
 const queue = [...seeds];
-await Promise.all(Array.from({ length: Math.min(4, seeds.length) }, async () => {
+await Promise.all(Array.from({ length: lanes }, async () => {
   while (queue.length) await generate(queue.shift());
 }));
 await browser.close();

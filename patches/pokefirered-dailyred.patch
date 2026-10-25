@@ -338,10 +338,10 @@ index 5c7bbf8..e477fa9 100644
  #define VAR_0x402D                         0x402D
 diff --git a/include/dailyred.h b/include/dailyred.h
 new file mode 100644
-index 0000000..ab2b3d3
+index 0000000..8741647
 --- /dev/null
 +++ b/include/dailyred.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,44 @@
 +#ifndef GUARD_DAILYRED_H
 +#define GUARD_DAILYRED_H
 +
@@ -368,6 +368,7 @@ index 0000000..ab2b3d3
 +// Edit src/dailyred_boss.c to change it.
 +extern const struct TrainerMonItemCustomMoves gDailyRedBossParty[DAILYRED_BOSS_PARTY_SIZE];
 +extern const u8 gDailyRedBossEVs[DAILYRED_BOSS_PARTY_SIZE][NUM_STATS];
++extern const u8 gDailyRedBossAbilities[DAILYRED_BOSS_PARTY_SIZE];
 +
 +// src/dailyred.c
 +bool8 DailyRed_HasInjectedSeed(void);
@@ -437,10 +438,10 @@ index 6d62084..44f97e4 100644
      DoTrainerBattle();
 diff --git a/src/dailyred.c b/src/dailyred.c
 new file mode 100644
-index 0000000..5afa3bf
+index 0000000..5c4acec
 --- /dev/null
 +++ b/src/dailyred.c
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,250 @@
 +#include "global.h"
 +#include "gflib.h"
 +#include "dailyred.h"
@@ -683,6 +684,9 @@ index 0000000..5afa3bf
 +
 +    for (i = 0; i < partySize && i < DAILYRED_BOSS_PARTY_SIZE; i++)
 +    {
++        // Slot 0/1 is normally derived from the personality; set it explicitly
++        // so Snorlax gets Thick Fat instead of Immunity.
++        SetMonData(&party[i], MON_DATA_ABILITY_NUM, &gDailyRedBossAbilities[i]);
 +        for (stat = 0; stat < NUM_STATS; stat++)
 +            SetMonData(&party[i], MON_DATA_HP_EV + stat, &gDailyRedBossEVs[i][stat]);
 +        CalculateMonStats(&party[i]);
@@ -690,10 +694,10 @@ index 0000000..5afa3bf
 +}
 diff --git a/src/dailyred_boss.c b/src/dailyred_boss.c
 new file mode 100644
-index 0000000..37ee62e
+index 0000000..b1df694
 --- /dev/null
 +++ b/src/dailyred_boss.c
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,92 @@
 +#include "global.h"
 +#include "dailyred.h"
 +#include "constants/items.h"
@@ -771,12 +775,27 @@ index 0000000..37ee62e
 +    {  0,   4,   0, 252, 252,   0}, // Charizard
 +    {252,   0,   0,   4, 252,   0}, // Blastoise
 +};
++
++// Which ability slot each Pokemon uses. FireRed derives the slot from the
++// trainer-mon personality, which would put everyone in slot 0; Snorlax's
++// slot 0 is Immunity, but Mt. Silver's Snorlax has Thick Fat (slot 1).
++// The others already match their signature ability in slot 0: Static,
++// Synchronize, Overgrow, Blaze and Torrent.
++const u8 gDailyRedBossAbilities[DAILYRED_BOSS_PARTY_SIZE] =
++{
++    0, // Pikachu: Static
++    0, // Espeon: Synchronize
++    1, // Snorlax: Thick Fat
++    0, // Venusaur: Overgrow
++    0, // Charizard: Blaze
++    0, // Blastoise: Torrent
++};
 diff --git a/src/dailyred_team.c b/src/dailyred_team.c
 new file mode 100644
-index 0000000..388577d
+index 0000000..a6c8490
 --- /dev/null
 +++ b/src/dailyred_team.c
-@@ -0,0 +1,826 @@
+@@ -0,0 +1,1108 @@
 +#include "global.h"
 +#include "dailyred.h"
 +#include "characters.h"
@@ -797,10 +816,10 @@ index 0000000..388577d
 +//     answer, in order, and one legendary in the last slot. Species repeat for
 +//     repeated letters only if a distinct team cannot meet the stat minimum.
 +//   - Practice/offline play: the original seeded random team generator.
-+//   - Level 100 with a random personality (so random nature, gender, ability
-+//     and the normal 1/8192 shiny chance), random IVs from MIN_TEAM_IV to 31,
-+//     and EVs focused on its two best stats (see AssignFocusedEVs), close to
-+//     RED's perfect IVs and hand-picked EV spreads.
++//   - Level 100 with a nature chosen for its move set (see PickBuildNature),
++//     random ability slot, gender and the normal 1/8192 shiny chance, random
++//     IVs from MIN_TEAM_IV to 31, and EVs trained for its role (see
++//     AssignFocusedEVs), close to RED's perfect IVs and hand-picked spreads.
 +//   - Legal, curated builds: dependable attacks first, then compatible support
 +//     and coverage. Near-best choices vary only with the shared team seed.
 +//   - Held items fit the finished moveset, including species-specific items.
@@ -825,6 +844,10 @@ index 0000000..388577d
 +// stronger than his. Raise it to make the game easier, lower it for harder.
 +// Set to 0 to turn the rule off.
 +#define MIN_TEAM_BASE_STAT_TOTAL 2700
++
++// The daily star can be any non-legendary species above this base stat total
++// that starts with one of the word's letters, not only the strongest one.
++#define STAR_MIN_BASE_STAT_TOTAL 530
 +
 +// Legendary and mythical Pokemon average a base stat total of 613, against
 +// 393 for everything else, so the minimum above would put one in most teams
@@ -997,9 +1020,10 @@ index 0000000..388577d
 +        && gSpeciesNames[species][0] == CHAR_A + letter - 'a';
 +}
 +
-+// Letters have disjoint species pools. For repeated letters, taking the best
-+// unused species each time gives the exact highest possible total.
-+static bool8 PickStrongestWordSpecies(u16 *team, const u8 *word, bool8 allowRepeats, u32 *total)
++// The strongest legal five with a fixed star: every other slot takes the
++// highest-BST species for its letter, avoiding repeats unless the word needs
++// them (too few distinct species for a repeated letter).
++static bool8 PickStrongestWordTeam(u16 *team, const u8 *word, u16 star, u8 starSlot, bool8 allowRepeats, u32 *total)
 +{
 +    u8 i;
 +    u16 species, best, value, bestValue;
@@ -1007,12 +1031,18 @@ index 0000000..388577d
 +    *total = 0;
 +    for (i = 0; i < DAILYRED_WORD_LENGTH; i++)
 +    {
++        if (i == starSlot)
++        {
++            team[i] = star;
++            *total += GetBaseStatTotal(star);
++            continue;
++        }
 +        best = SPECIES_NONE;
 +        bestValue = 0;
 +        for (species = 1; species < NUM_SPECIES; species++)
 +        {
 +            if (!StartsWithLetter(species, word[i])
-+             || (!allowRepeats && IsSpeciesTaken(species, team, i)))
++             || (!allowRepeats && (species == star || IsSpeciesTaken(species, team, i))))
 +                continue;
 +            value = GetBaseStatTotal(species);
 +            if (value > bestValue)
@@ -1029,15 +1059,76 @@ index 0000000..388577d
 +    return TRUE;
 +}
 +
++static bool8 StartsWithWordLetter(u16 species, const u8 *word)
++{
++    u8 i;
++
++    for (i = 0; i < DAILYRED_WORD_LENGTH; i++)
++        if (StartsWithLetter(species, word[i]))
++            return TRUE;
++    return FALSE;
++}
++
++// Reservoir sampling gives every matching species above the threshold equal
++// odds; if the letters have none, keep the strongest-across-letters rule.
++static void PickWordStar(u16 *star, u8 *starSlot, const u8 *word, u32 *rng)
++{
++    u16 species, chosen = SPECIES_NONE;
++    u8 i, matches = 0;
++
++    for (species = 1; species < NUM_SPECIES; species++)
++    {
++        if (!StartsWithWordLetter(species, word)
++         || GetBaseStatTotal(species) <= STAR_MIN_BASE_STAT_TOTAL)
++            continue;
++        matches++;
++        if (TeamRandom(rng) % matches == 0)
++            chosen = species;
++    }
++    if (chosen != SPECIES_NONE)
++    {
++        *star = chosen;
++        // A repeated letter gives each matching slot equal odds.
++        matches = 0;
++        for (i = 0; i < DAILYRED_WORD_LENGTH; i++)
++        {
++            if (!StartsWithLetter(chosen, word[i]))
++                continue;
++            matches++;
++            if (TeamRandom(rng) % matches == 0)
++                *starSlot = i;
++        }
++        return;
++    }
++
++    *star = SPECIES_NONE;
++    *starSlot = 0;
++    for (i = 0; i < DAILYRED_WORD_LENGTH; i++)
++    {
++        for (species = 1; species < NUM_SPECIES; species++)
++        {
++            if (!StartsWithLetter(species, word[i]))
++                continue;
++            if (*star == SPECIES_NONE || GetBaseStatTotal(species) > GetBaseStatTotal(*star))
++            {
++                *star = species;
++                *starSlot = i;
++            }
++        }
++    }
++}
++
 +// Reservoir sampling gives every allowed species for this letter equal odds.
-+static u16 PickWordSpecies(u32 *rng, u8 letter, const u16 *taken, u8 count, bool8 allowRepeats)
++// The star is excluded separately: when it sits in a later repeated-letter
++// slot it is not in `taken` yet.
++static u16 PickWordSpecies(u32 *rng, u8 letter, const u16 *taken, u8 count, bool8 allowRepeats, u16 star)
 +{
 +    u16 species, chosen = SPECIES_NONE, matches = 0;
 +
 +    for (species = 1; species < NUM_SPECIES; species++)
 +    {
 +        if (!StartsWithLetter(species, letter)
-+         || (!allowRepeats && IsSpeciesTaken(species, taken, count)))
++         || (!allowRepeats && (species == star || IsSpeciesTaken(species, taken, count))))
 +            continue;
 +        matches++;
 +        if (TeamRandom(rng) % matches == 0)
@@ -1066,10 +1157,10 @@ index 0000000..388577d
 +
 +static void PickWordTeamSpecies(u16 *species, u32 *rng, const u8 *word)
 +{
-+    u16 strongest[DAILYRED_WORD_LENGTH];
++    u16 strongest[DAILYRED_WORD_LENGTH], star;
 +    u16 bestLegendary = sLegendaries[0];
 +    u32 maximum, subtotal;
-+    u8 i;
++    u8 i, starSlot;
 +    bool8 allowRepeats = FALSE;
 +    s32 attempt;
 +
@@ -1078,12 +1169,15 @@ index 0000000..388577d
 +        if (GetBaseStatTotal(sLegendaries[i]) > GetBaseStatTotal(bestLegendary))
 +            bestLegendary = sLegendaries[i];
 +    }
-+    if (!PickStrongestWordSpecies(strongest, word, FALSE, &maximum))
++
++    PickWordStar(&star, &starSlot, word, rng);
++
++    if (!PickStrongestWordTeam(strongest, word, star, starSlot, FALSE, &maximum))
 +        maximum = 0;
 +    if (maximum + GetBaseStatTotal(bestLegendary) < MIN_TEAM_BASE_STAT_TOTAL)
 +    {
 +        allowRepeats = TRUE;
-+        PickStrongestWordSpecies(strongest, word, TRUE, &maximum);
++        PickStrongestWordTeam(strongest, word, star, starSlot, TRUE, &maximum);
 +    }
 +    // A contrived five-letter input may make 2700 mathematically impossible.
 +    // Keep the game playable with the strongest possible matching team then.
@@ -1099,7 +1193,13 @@ index 0000000..388577d
 +        subtotal = 0;
 +        for (i = 0; i < DAILYRED_WORD_LENGTH; i++)
 +        {
-+            species[i] = PickWordSpecies(rng, word[i], species, i, allowRepeats);
++            if (i == starSlot)
++            {
++                species[i] = star;
++                subtotal += GetBaseStatTotal(star);
++                continue;
++            }
++            species[i] = PickWordSpecies(rng, word[i], species, i, allowRepeats, star);
 +            if (species[i] == SPECIES_NONE)
 +                break;
 +            subtotal += GetBaseStatTotal(species[i]);
@@ -1204,45 +1304,99 @@ index 0000000..388577d
 +    return FALSE;
 +}
 +
-+// A deliberately small support pool, with setup matched to Gen 3's type-based
-+// physical/special split. No unpaired Sleep Talk, weather, or random gimmicks.
-+static bool8 UsefulSupport(u16 move, const u16 *chosen, u8 count)
++static bool8 IsRecoveryEffect(u8 effect)
++{
++    return effect == EFFECT_RESTORE_HP || effect == EFFECT_SOFTBOILED || effect == EFFECT_REST
++        || effect == EFFECT_MORNING_SUN || effect == EFFECT_MOONLIGHT || effect == EFFECT_SYNTHESIS;
++}
++
++static bool8 IsHardStatusEffect(u8 effect)
++{
++    return effect == EFFECT_SLEEP || effect == EFFECT_PARALYZE || effect == EFFECT_TOXIC
++        || effect == EFFECT_WILL_O_WISP;
++}
++
++// Confusion and stat-drop harassment: at most one gimmick per set.
++static bool8 IsDisruptEffect(u8 effect)
++{
++    return effect == EFFECT_CONFUSE || effect == EFFECT_SWAGGER
++        || effect == EFFECT_DEFENSE_DOWN_2;
++}
++
++// Level-up moves flavour a species; universal TM filler does not. A small
++// bonus nudges the reservoir sample towards the species' own tools.
++static bool8 IsLevelUpMove(u16 species, u16 move)
++{
++    const u16 *learnset = gLevelUpLearnsets[species];
++    u8 i;
++
++    for (i = 0; learnset[i] != LEVEL_UP_END; i++)
++        if ((learnset[i] & LEVEL_UP_MOVE_ID) == move)
++            return TRUE;
++    return FALSE;
++}
++
++// Support moves score by taste instead of a flat pass/fail, so widely
++// learnable TM filler (Toxic, Rest) only wins when the species has nothing
++// better. Setup is matched to Gen 3's type-based physical/special split. No
++// unpaired Sleep Talk, weather, or random gimmicks.
++static u32 SupportScore(u16 species, u16 move, const u16 *chosen, u8 count)
 +{
 +    u8 i;
 +    u8 effect = gBattleMoves[move].effect;
++    u32 score = 0;
 +    for (i = 0; i < count; i++)
 +    {
-+        u8 other = gBattleMoves[chosen[i]].effect;
-+        if (gBattleMoves[chosen[i]].power == 0)
-+        {
-+            // At most one recovery move and one status-inflicting move.
-+            if ((effect == EFFECT_RESTORE_HP || effect == EFFECT_SOFTBOILED || effect == EFFECT_REST
-+              || effect == EFFECT_MORNING_SUN || effect == EFFECT_MOONLIGHT || effect == EFFECT_SYNTHESIS)
-+             && (other == EFFECT_RESTORE_HP || other == EFFECT_SOFTBOILED || other == EFFECT_REST
-+              || other == EFFECT_MORNING_SUN || other == EFFECT_MOONLIGHT || other == EFFECT_SYNTHESIS))
-+                return FALSE;
-+            if ((effect == EFFECT_SLEEP || effect == EFFECT_PARALYZE || effect == EFFECT_TOXIC || effect == EFFECT_WILL_O_WISP)
-+             && (other == EFFECT_SLEEP || other == EFFECT_PARALYZE || other == EFFECT_TOXIC || other == EFFECT_WILL_O_WISP))
-+                return FALSE;
-+        }
++        u8 other;
++        if (gBattleMoves[chosen[i]].power != 0)
++            continue;
++        other = gBattleMoves[chosen[i]].effect;
++        // At most one recovery move, one hard status move and one
++        // confusion/stat-drop gimmick per set.
++        if (IsRecoveryEffect(effect) && IsRecoveryEffect(other))
++            return 0;
++        if (IsHardStatusEffect(effect) && IsHardStatusEffect(other))
++            return 0;
++        if (IsDisruptEffect(effect) && IsDisruptEffect(other))
++            return 0;
 +    }
 +    switch (move)
 +    {
 +    case MOVE_RECOVER: case MOVE_SOFT_BOILED: case MOVE_MILK_DRINK:
 +    case MOVE_SLACK_OFF: case MOVE_SYNTHESIS: case MOVE_MORNING_SUN:
-+    case MOVE_MOONLIGHT: case MOVE_REST:
++    case MOVE_MOONLIGHT:
++        score = 95;
++        break;
 +    case MOVE_SPORE: case MOVE_SLEEP_POWDER: case MOVE_THUNDER_WAVE:
-+    case MOVE_WILL_O_WISP: case MOVE_TOXIC: case MOVE_LEECH_SEED:
-+    case MOVE_ENCORE: case MOVE_REFLECT: case MOVE_LIGHT_SCREEN:
-+        return TRUE;
++    case MOVE_WILL_O_WISP:
++        score = 90;
++        break;
++    case MOVE_SUBSTITUTE: case MOVE_BATON_PASS: case MOVE_ENCORE:
++    case MOVE_TAUNT: case MOVE_CURSE: case MOVE_LEECH_SEED:
++    case MOVE_CONFUSE_RAY: case MOVE_SCREECH: case MOVE_SWAGGER:
++    case MOVE_REFLECT: case MOVE_LIGHT_SCREEN:
++        score = 100;
++        break;
 +    case MOVE_SWORDS_DANCE: case MOVE_BULK_UP: case MOVE_DRAGON_DANCE:
-+        return HasAttackCategory(chosen, count, TRUE);
++        if (!HasAttackCategory(chosen, count, TRUE)) return 0;
++        score = 115;
++        break;
 +    case MOVE_CALM_MIND: case MOVE_TAIL_GLOW:
-+        return HasAttackCategory(chosen, count, FALSE);
++        if (!HasAttackCategory(chosen, count, FALSE)) return 0;
++        score = 115;
++        break;
 +    case MOVE_PROTECT:
-+        return HasMove(chosen, count, MOVE_TOXIC) || HasMove(chosen, count, MOVE_LEECH_SEED);
++        return HasMove(chosen, count, MOVE_TOXIC) || HasMove(chosen, count, MOVE_LEECH_SEED) ? 100 : 0;
++    case MOVE_REST:
++        score = 45; // Needs Chesto Berry, so it waits until nothing better.
++        break;
++    case MOVE_TOXIC:
++        score = 40; // Universal TM, rarely the most interesting pick.
++        break;
 +    }
-+    return FALSE;
++    if (score && IsLevelUpMove(species, move))
++        score += 15; // A species' own tool beats a taught one.
++    return score;
 +}
 +
 +static u32 AttackScore(u16 species, u16 move, const u16 *chosen, u8 count)
@@ -1288,7 +1442,7 @@ index 0000000..388577d
 +        u16 move = pool[i];
 +        if (HasMove(chosen, count, move)) continue;
 +        if (support)
-+            scores[i] = UsefulSupport(move, chosen, count) ? 100 : 0;
++            scores[i] = SupportScore(species, move, chosen, count);
 +        else
 +        {
 +            if (count < 2 && reliable && !ReliablePower(move)) continue;
@@ -1329,72 +1483,210 @@ index 0000000..388577d
 +    for (i = 0; i < MAX_MON_MOVES; i++) SetMonMoveSlot(mon, chosen[i], i);
 +}
 +
-+// Item suitability is evaluated after stats and moves are finalized. Scores
-+// are design heuristics, not predicted win rates. Choice-locking a utility
-+// move is usable with a switch; locking recovery or setup breaks that build.
-+static u16 ScoreBuildItem(struct Pokemon *mon, u16 item)
++// A generated Pokemon's role, derived from its finished moveset. Natures,
++// EVs and items all use this so the whole build pulls in one direction.
++enum BuildRole
 +{
-+    u16 species = GetMonData(mon, MON_DATA_SPECIES);
-+    const struct SpeciesInfo *info = &gSpeciesInfo[species];
-+    u16 hp = GetMonData(mon, MON_DATA_MAX_HP);
-+    u8 physical = 0, special = 0, reliablePhysical = 0, i;
-+    bool8 choiceCompatible = TRUE, setup = FALSE, sustain = FALSE, rest = FALSE;
-+    bool8 boostPrimary = FALSE, boostAttack = FALSE;
++    BUILD_PHYSICAL,
++    BUILD_SPECIAL,
++    BUILD_MIXED,
++    BUILD_DEFENSIVE, // little or no damage: walls, sleepers, Baton Pass
++};
++
++struct BuildProfile
++{
++    u8 role;
++    u8 physicalAttacks;
++    u8 specialAttacks;
++    u16 physicalPower;
++    u16 specialPower;
++    bool8 fast;
++    bool8 setup;
++    bool8 recovery;
++    bool8 sustain; // Protect, Toxic, Leech Seed: plays for the long game
++};
++
++static struct BuildProfile ProfileBuild(struct Pokemon *mon)
++{
++    const struct SpeciesInfo *info = &gSpeciesInfo[GetMonData(mon, MON_DATA_SPECIES)];
++    struct BuildProfile profile = {0};
++    u8 i;
++
 +    for (i = 0; i < MAX_MON_MOVES; i++)
 +    {
 +        u16 move = GetMonData(mon, MON_DATA_MOVE1 + i);
-+        u8 effect = gBattleMoves[move].effect;
-+        if (move == MOVE_NONE) continue;
-+        if (move == MOVE_REST) rest = TRUE;
-+        if (gBattleMoves[move].power > 1)
-+        {
-+            if (IS_TYPE_PHYSICAL(gBattleMoves[move].type))
-+            {
-+                physical++;
-+                if (ReliablePower(move)) reliablePhysical++;
-+            }
-+            else special++;
-+            if (sTypeBoostItems[gBattleMoves[move].type] == item)
-+            {
-+                boostAttack = TRUE;
-+                if (i == 0) boostPrimary = TRUE;
-+            }
-+        }
-+        if (!(gBattleMoves[move].power > 1 && IS_TYPE_PHYSICAL(gBattleMoves[move].type))
-+         && move != MOVE_TOXIC && move != MOVE_THUNDER_WAVE && move != MOVE_ENCORE)
-+            choiceCompatible = FALSE;
++        u16 power;
++        u8 effect;
++        if (move == MOVE_NONE)
++            continue;
++        effect = gBattleMoves[move].effect;
++        if (IsRecoveryEffect(effect))
++            profile.recovery = TRUE;
++        if (effect == EFFECT_PROTECT || effect == EFFECT_TOXIC || effect == EFFECT_LEECH_SEED)
++            profile.sustain = TRUE;
 +        switch (effect)
 +        {
 +        case EFFECT_ATTACK_UP_2: case EFFECT_BULK_UP: case EFFECT_DRAGON_DANCE:
 +        case EFFECT_CALM_MIND: case EFFECT_SPECIAL_ATTACK_UP_2:
-+            setup = TRUE;
-+            break;
-+        case EFFECT_RESTORE_HP: case EFFECT_SOFTBOILED: case EFFECT_REST:
-+        case EFFECT_MORNING_SUN: case EFFECT_MOONLIGHT: case EFFECT_SYNTHESIS:
-+        case EFFECT_LEECH_SEED: case EFFECT_TOXIC: case EFFECT_PROTECT:
-+            sustain = TRUE;
++            profile.setup = TRUE;
 +            break;
 +        }
++        // Fixed-damage moves (power 1) still count as real damage at level 100,
++        // and Hidden Power's power depends on IVs, so treat it as a 60-power hit.
++        power = gBattleMoves[move].power;
++        if (power == 1 && (effect == EFFECT_LEVEL_DAMAGE || effect == EFFECT_HIDDEN_POWER))
++            power = 60;
++        if (power <= 1)
++            continue;
++        if (effect == EFFECT_HIDDEN_POWER || !IS_TYPE_PHYSICAL(gBattleMoves[move].type))
++        {
++            profile.specialAttacks++;
++            profile.specialPower += power;
++        }
++        else
++        {
++            profile.physicalAttacks++;
++            profile.physicalPower += power;
++        }
++    }
++
++    profile.fast = info->baseSpeed >= 80;
++    if (profile.physicalPower + profile.specialPower < 80)
++        profile.role = BUILD_DEFENSIVE;
++    else if (profile.physicalAttacks && profile.specialAttacks
++          && min(profile.physicalPower, profile.specialPower) * 2
++           >= max(profile.physicalPower, profile.specialPower))
++        profile.role = BUILD_MIXED;
++    else if (profile.physicalPower >= profile.specialPower)
++        profile.role = BUILD_PHYSICAL;
++    else
++        profile.role = BUILD_SPECIAL;
++    return profile;
++}
++
++// The nature that helps the move set and never cuts the stat it depends on.
++static u8 PickBuildNature(struct Pokemon *mon, const struct BuildProfile *profile)
++{
++    const struct SpeciesInfo *info = &gSpeciesInfo[GetMonData(mon, MON_DATA_SPECIES)];
++
++    switch (profile->role)
++    {
++    case BUILD_PHYSICAL:
++        return profile->fast ? NATURE_JOLLY : NATURE_ADAMANT;
++    case BUILD_SPECIAL:
++        return profile->fast ? NATURE_TIMID : NATURE_MODEST;
++    case BUILD_MIXED:
++        if (profile->fast)
++            return info->baseDefense >= info->baseSpDefense ? NATURE_NAIVE : NATURE_HASTY;
++        return profile->physicalPower >= profile->specialPower ? NATURE_NAUGHTY : NATURE_RASH;
++    }
++    // Defensive: boost the stronger side and drop the attack stat it doesn't use.
++    if (info->baseDefense >= info->baseSpDefense)
++    {
++        if (profile->physicalAttacks && !profile->specialAttacks)
++            return NATURE_IMPISH;
++        if (profile->specialAttacks && !profile->physicalAttacks)
++            return NATURE_BOLD;
++        return info->baseAttack < info->baseSpAttack ? NATURE_BOLD : NATURE_IMPISH;
++    }
++    if (profile->physicalAttacks && !profile->specialAttacks)
++        return NATURE_CAREFUL;
++    if (profile->specialAttacks && !profile->physicalAttacks)
++        return NATURE_CALM;
++    return info->baseAttack < info->baseSpAttack ? NATURE_CALM : NATURE_CAREFUL;
++}
++
++// Picks a personality that yields the wanted nature. The ability slot is
++// personality bit 0, so choosing the residue modulo 50 also picks the ability,
++// while gender and shininess still follow the seeded personality.
++static u32 PickBuildPersonality(struct Pokemon *mon, u32 *rng)
++{
++    struct BuildProfile profile = ProfileBuild(mon);
++    u8 nature = PickBuildNature(mon, &profile);
++    u8 ability = TeamRandom(rng) % 2;
++    u8 low;
++    u32 personality;
++
++    // Nature is personality % 25 and ability is bit 0, so solve both at once.
++    for (low = 0; low < 50; low++)
++        if (low % 25 == nature && low % 2 == ability)
++            break;
++    personality = TeamRandom32(rng);
++    return personality - personality % 50 + low;
++}
++
++
++// Item suitability is evaluated after stats and moves are finalized. Scores
++// are design heuristics, not predicted win rates: all-out physical attackers
++// get Choice Band, setup builds Lum Berry, and bulky or supportive builds
++// prefer Leftovers. Type boosters only matter on an all-out STAB move set.
++static u16 ScoreBuildItem(struct Pokemon *mon, u16 item)
++{
++    u16 species = GetMonData(mon, MON_DATA_SPECIES);
++    const struct SpeciesInfo *info = &gSpeciesInfo[species];
++    struct BuildProfile profile = ProfileBuild(mon);
++    u16 hp = GetMonData(mon, MON_DATA_MAX_HP);
++    u16 attacks = profile.physicalAttacks + profile.specialAttacks;
++    bool8 choiceCompatible = TRUE, rest = FALSE;
++    u16 bulk = info->baseHP + info->baseDefense + info->baseSpDefense;
++    u8 i, j;
++
++    for (i = 0; i < MAX_MON_MOVES; i++)
++    {
++        u16 move = GetMonData(mon, MON_DATA_MOVE1 + i);
++        if (move == MOVE_NONE)
++            continue;
++        if (move == MOVE_REST)
++            rest = TRUE;
++        if (!(gBattleMoves[move].power > 1 && IS_TYPE_PHYSICAL(gBattleMoves[move].type))
++         && move != MOVE_TOXIC && move != MOVE_THUNDER_WAVE && move != MOVE_ENCORE)
++            choiceCompatible = FALSE;
 +    }
 +    // Rest is deliberately paired with an immediate wake-up in this format.
 +    if (rest) return item == ITEM_CHESTO_BERRY ? 250 : 0;
 +    switch (item)
 +    {
-+    case ITEM_LIGHT_BALL: return species == SPECIES_PIKACHU && special ? 200 : 0;
-+    case ITEM_THICK_CLUB: return (species == SPECIES_CUBONE || species == SPECIES_MAROWAK) && physical ? 200 : 0;
-+    case ITEM_SOUL_DEW: return (species == SPECIES_LATIAS || species == SPECIES_LATIOS) && special ? 200 : 0;
-+    case ITEM_DEEP_SEA_TOOTH: return species == SPECIES_CLAMPERL && special ? 200 : 0;
++    case ITEM_LIGHT_BALL:
++        return species == SPECIES_PIKACHU && profile.specialAttacks ? 200 : 0;
++    case ITEM_THICK_CLUB:
++        return (species == SPECIES_CUBONE || species == SPECIES_MAROWAK) && profile.physicalAttacks ? 200 : 0;
++    case ITEM_SOUL_DEW:
++        return (species == SPECIES_LATIAS || species == SPECIES_LATIOS) && profile.specialAttacks ? 200 : 0;
++    case ITEM_DEEP_SEA_TOOTH:
++        return species == SPECIES_CLAMPERL && profile.specialAttacks ? 200 : 0;
 +    case ITEM_CHOICE_BAND:
-+        return choiceCompatible && physical >= 3 && reliablePhysical >= 2
-+            && GetMonData(mon, MON_DATA_ATK) >= GetMonData(mon, MON_DATA_SPATK) ? 150 : 0;
++        // Locking a recovery or setup move breaks the build; locking coverage
++        // with one switch-safe status move does not.
++        return profile.role == BUILD_PHYSICAL && !profile.setup && !profile.recovery
++            && choiceCompatible && profile.physicalAttacks >= 3 ? 230 : 0;
 +    case ITEM_LEFTOVERS:
-+        return hp > 1 ? 70 + (sustain ? 35 : 0)
-+            + (info->baseHP + info->baseDefense + info->baseSpDefense >= 250 ? 25 : 0) : 0;
-+    case ITEM_LUM_BERRY: return setup ? 135 : 65;
-+    case ITEM_SITRUS_BERRY: return hp > 1 ? (hp <= 180 ? 85 : 45) : 0;
-+    case ITEM_CHESTO_BERRY: return 0;
++        return hp > 1 ? 105
++            + (profile.role == BUILD_DEFENSIVE ? 35 : 0)
++            + (profile.recovery || profile.sustain ? 20 : 0)
++            + (profile.setup ? 10 : 0)
++            + (bulk >= 250 ? 20 : 0) : 0;
++    case ITEM_LUM_BERRY:
++        return profile.setup ? 165 : 55;
++    case ITEM_SITRUS_BERRY:
++        return hp > 1 ? (hp <= 180 ? 90 : (profile.role == BUILD_DEFENSIVE ? 70 : 45)) : 0;
++    case ITEM_CHESTO_BERRY:
++        return 0;
 +    }
-+    return boostAttack ? 75 + (boostPrimary ? 15 : 0) + (physical + special >= 3 ? 15 : 0) : 0;
++    // Otherwise this can only be a type booster: score it for the moves of
++    // its own type, with STAB and an all-out move set worth more.
++    for (i = 0; i < NUMBER_OF_MON_TYPES; i++)
++        if (sTypeBoostItems[i] == item)
++            break;
++    if (i == NUMBER_OF_MON_TYPES)
++        return 0;
++    for (j = 0; j < MAX_MON_MOVES; j++)
++        if (gBattleMoves[GetMonData(mon, MON_DATA_MOVE1 + j)].power > 1
++         && gBattleMoves[GetMonData(mon, MON_DATA_MOVE1 + j)].type == i)
++            break;
++    if (j == MAX_MON_MOVES)
++        return 0;
++    return 85 + (i == info->types[0] || i == info->types[1] ? 15 : 0)
++        + (attacks >= 4 ? 10 : 0);
 +}
 +
 +static void AssignBuildItem(struct Pokemon *mon, u32 *rng)
@@ -1431,60 +1723,48 @@ index 0000000..388577d
 +    SetMonData(mon, MON_DATA_HELD_ITEM, &item);
 +}
 +
-+// When two stats have the same base value, the one listed first wins.
-+static const u8 sEVStatPriority[NUM_STATS] = {STAT_ATK, STAT_SPATK, STAT_SPEED, STAT_HP, STAT_DEF, STAT_SPDEF};
-+
-+// Trains the Pokemon like RED's: 252 EVs into each of its two highest base
-+// stats and the last 6 into HP (or its third-best stat if HP is one of the
-+// two). Attack and Sp. Atk only count if one of its attacks uses them; in
-+// Gen 3 a move's type decides which (IS_TYPE_PHYSICAL). Needs the moves set.
++// Trains the Pokemon for the role its moves already describe, matching the
++// nature picked in PickBuildNature: fast attackers put 252 into Speed, slow
++// ones put it into HP instead, mixed attackers split the offences, and walls
++// invest in HP plus their stronger defence. Needs the moves set.
 +static void AssignFocusedEVs(struct Pokemon *mon)
 +{
 +    const struct SpeciesInfo *info = &gSpeciesInfo[GetMonData(mon, MON_DATA_SPECIES)];
-+    u8 base[NUM_STATS];
-+    bool8 usable[NUM_STATS] = {TRUE, FALSE, TRUE, TRUE, FALSE, TRUE};
-+    u8 order[NUM_STATS];
++    struct BuildProfile profile = ProfileBuild(mon);
 +    u8 evs[NUM_STATS] = {0};
-+    u8 count = 0;
-+    u8 i, j, stat;
-+    u16 move;
++    u8 strongerDefense = info->baseDefense >= info->baseSpDefense ? STAT_DEF : STAT_SPDEF;
++    u8 weakerDefense = strongerDefense == STAT_DEF ? STAT_SPDEF : STAT_DEF;
++    u8 attackStat;
++    u8 stat;
 +
-+    base[STAT_HP] = info->baseHP;
-+    base[STAT_ATK] = info->baseAttack;
-+    base[STAT_DEF] = info->baseDefense;
-+    base[STAT_SPEED] = info->baseSpeed;
-+    base[STAT_SPATK] = info->baseSpAttack;
-+    base[STAT_SPDEF] = info->baseSpDefense;
-+
-+    // Status moves and fixed-damage moves (power 1) don't use either stat.
-+    for (i = 0; i < MAX_MON_MOVES; i++)
++    switch (profile.role)
 +    {
-+        move = GetMonData(mon, MON_DATA_MOVE1 + i);
-+        if (gBattleMoves[move].power <= 1)
-+            continue;
-+        if (IS_TYPE_PHYSICAL(gBattleMoves[move].type))
-+            usable[STAT_ATK] = TRUE;
++    case BUILD_MIXED:
++        evs[STAT_ATK] = 129;
++        evs[STAT_SPATK] = 129;
++        evs[profile.fast ? STAT_SPEED : STAT_HP] = MAX_STAT_EVS;
++        break;
++    case BUILD_PHYSICAL:
++    case BUILD_SPECIAL:
++        attackStat = profile.role == BUILD_PHYSICAL ? STAT_ATK : STAT_SPATK;
++        evs[attackStat] = MAX_STAT_EVS;
++        if (profile.fast)
++        {
++            evs[STAT_SPEED] = MAX_STAT_EVS;
++            evs[STAT_HP] = MAX_TOTAL_EVS - 2 * MAX_STAT_EVS;
++        }
 +        else
-+            usable[STAT_SPATK] = TRUE;
++        {
++            evs[STAT_HP] = MAX_STAT_EVS;
++            evs[strongerDefense] = MAX_TOTAL_EVS - 2 * MAX_STAT_EVS;
++        }
++        break;
++    default: // BUILD_DEFENSIVE
++        evs[STAT_HP] = MAX_STAT_EVS;
++        evs[strongerDefense] = MAX_STAT_EVS;
++        evs[weakerDefense] = MAX_TOTAL_EVS - 2 * MAX_STAT_EVS;
++        break;
 +    }
-+
-+    // Usable stats from highest base stat to lowest (insertion sort, stable
-+    // so ties keep sEVStatPriority order).
-+    for (i = 0; i < NUM_STATS; i++)
-+    {
-+        stat = sEVStatPriority[i];
-+        if (!usable[stat])
-+            continue;
-+        for (j = count; j > 0 && base[order[j - 1]] < base[stat]; j--)
-+            order[j] = order[j - 1];
-+        order[j] = stat;
-+        count++;
-+    }
-+
-+    evs[order[0]] = MAX_STAT_EVS;
-+    evs[order[1]] = MAX_STAT_EVS;
-+    stat = (order[0] != STAT_HP && order[1] != STAT_HP) ? STAT_HP : order[2];
-+    evs[stat] = MAX_TOTAL_EVS - 2 * MAX_STAT_EVS;
 +
 +    for (stat = 0; stat < NUM_STATS; stat++)
 +        SetMonData(mon, MON_DATA_HP_EV + stat, &evs[stat]);
@@ -1495,6 +1775,12 @@ index 0000000..388577d
 +static void CreateTeamMon(struct Pokemon *mon, u16 species, u32 *rng)
 +{
 +    CreateMon(mon, species, MAX_LEVEL, 0, TRUE, TeamRandom32(rng), OT_ID_PLAYER_ID, 0);
++}
++
++// Same, with a personality already chosen (for the build's nature).
++static void CreateTeamMonWithPersonality(struct Pokemon *mon, u16 species, u32 personality)
++{
++    CreateMon(mon, species, MAX_LEVEL, 0, TRUE, personality, OT_ID_PLAYER_ID, 0);
 +}
 +
 +// IVs, EVs, held item and final stats, once the moves are set.
@@ -1521,8 +1807,23 @@ index 0000000..388577d
 +
 +static void CreateRandomMon(struct Pokemon *mon, u16 species, u32 *rng)
 +{
-+    CreateTeamMon(mon, species, rng);
-+    AssignBuildMoves(mon, rng);
++    struct Pokemon scout;
++    u16 moves[MAX_MON_MOVES];
++    u32 personality;
++    u8 i;
++
++    // Choose the moves on a throwaway mon first: the nature depends on them,
++    // and a mon's personality has to be fixed when it is created (it also
++    // decides the encrypted substructure order, so it can't be changed later).
++    CreateTeamMon(&scout, species, rng);
++    AssignBuildMoves(&scout, rng);
++    for (i = 0; i < MAX_MON_MOVES; i++)
++        moves[i] = GetMonData(&scout, MON_DATA_MOVE1 + i);
++    personality = PickBuildPersonality(&scout, rng);
++
++    CreateTeamMonWithPersonality(mon, species, personality);
++    for (i = 0; i < MAX_MON_MOVES; i++)
++        SetMonMoveSlot(mon, moves[i], i);
 +    FinishTeamMon(mon, rng);
 +}
 +
